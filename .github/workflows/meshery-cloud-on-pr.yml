@@ -45,6 +45,7 @@ jobs:
       OCI_BASTION_USERNAME: ${{ secrets.OCI_BASTION_USERNAME }}
       OCI_BASTION_KEY: ${{ secrets.OCI_BASTION_KEY }}
       GLOBAL_TOKEN: ${{ secrets.GLOBAL_TOKEN }}
+      GDRIVE_OAUTH_CLIENT_SECRET_STAGING: ${{ secrets.GDRIVE_OAUTH_CLIENT_SECRET_STAGING }}
 
     with:
       pr_commit_sha: ${{inputs.pr_commit_sha}}
