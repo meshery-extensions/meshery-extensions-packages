@@ -208,9 +208,9 @@ jobs:
         working-directory: ./meshery-extensions
         run: |
           export PROVIDER_PATH="provider/navigator";
-          make graphql-in-server-image kanvas-prod;
+          make graphql-in-server-image kanvas-prod EXTENSION_VERSION="${{ env.LATEST_EXTENSION_VERSION }}";
       - name: Generate Artifact
-        working-directory: ${{ env.EXTENSION_BUILD_ROOT }}/${{ env.EXTENSION_VERSION }}
+        working-directory: ${{ env.EXTENSION_BUILD_ROOT }}/${{ env.LATEST_EXTENSION_VERSION }}
         run: |
           pwd;
           ls;
