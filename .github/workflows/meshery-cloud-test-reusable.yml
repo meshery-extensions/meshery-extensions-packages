@@ -1162,7 +1162,11 @@ jobs:
       # this job because no other parallel job writes to the same subtree
       # within this run (the ui-tests Jest sync is currently a no-op).
       - name: Sync e2e results to qa
+        id: sync-e2e-qa
         if: ${{ !cancelled() && steps.checkout-qa.outcome == 'success' }}
+        # Publishing never decides the test verdict. A failed copy leaves a
+        # partial tree, so the commit step below requires this step to succeed.
+        continue-on-error: true
         run: |
           set -euo pipefail
           if [ -n "${{ inputs.pr_number }}" ]; then
@@ -1180,16 +1184,17 @@ jobs:
           for dir in meshery-cloud/ui/allure-results; do
             [ -d "$dir" ] && [ -n "$(find "$dir" -type f -print -quit 2>/dev/null)" ] || continue
             if [ "$synced" -eq 0 ]; then rm -rf "$E2E_DEST"; mkdir -p "$E2E_DEST"; synced=1; fi
-            cp -R "$dir/." "$E2E_DEST/" 2>/dev/null || true
+            cp -R "$dir/." "$E2E_DEST/"
           done
           if [ "$synced" -eq 0 ]; then
             echo "No e2e allure-results this run; leaving $E2E_DEST intact"
           else
             echo "remote-provider-results (e2e): $(find "$E2E_DEST" -type f | wc -l) file(s)"
+            echo "synced=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Commit & push e2e results to qa
-        if: ${{ !cancelled() && steps.checkout-qa.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.sync-e2e-qa.outcome == 'success' }}
         id: commit-e2e-qa
         continue-on-error: true
         uses: stefanzweifel/git-auto-commit-action@v7
@@ -1208,12 +1213,13 @@ jobs:
       # test, first error line), which is what the grep-based comment above
       # cannot give: it matches console text and loses the spec names.
       # The qa links point at the committed results, so they are only posted
-      # when that push succeeded; otherwise the comment says it did not publish
+      # when this run's results were copied and pushed (the commit step also
+      # succeeds with nothing to commit); otherwise the comment says it did not publish
       # and points at the run artifact, which is uploaded unconditionally.
       - name: Comment e2e failed-test details and report links
         if: ${{ !cancelled() && inputs.pr_number != '' && steps.e2e.outcome == 'failure' }}
         env:
-          QA_PUSHED: ${{ steps.commit-e2e-qa.outcome == 'success' }}
+          QA_PUBLISHED: ${{ steps.sync-e2e-qa.outputs.synced == 'true' && steps.commit-e2e-qa.outcome == 'success' }}
         shell: bash
         run: |
           RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
@@ -1222,7 +1228,7 @@ jobs:
           else
             SUMMARY="(no Allure results were produced; see the run log)"
           fi
-          if [ "$QA_PUSHED" = "true" ]; then
+          if [ "$QA_PUBLISHED" = "true" ]; then
             LINKS="[Published results (qa, pr-reports/${PR_NUMBER})](https://github.com/meshery-extensions/qa/tree/master/pr-reports/${PR_NUMBER}/remote-provider-results) | [Run and downloadable results artifact](${RUN_URL}#artifacts) | [qa.meshery.io](https://qa.meshery.io/)"
           else
             LINKS="Results were not published to qa for this run. [Run and downloadable results artifact](${RUN_URL}#artifacts)"
