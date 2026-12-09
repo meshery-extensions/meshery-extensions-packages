@@ -396,7 +396,7 @@ jobs:
         continue-on-error: true
         uses: stefanzweifel/git-auto-commit-action@v7
         with:
-          commit_message: "[Cloud] Sync server test results - ${GITHUB_SHA}"
+          commit_message: "[Cloud] Sync server test results - PR ${{ inputs.pr_number }} @ ${{ inputs.pr_commit_sha }}"
           commit_options: --signoff
           repository: qa
           file_pattern: ${{ inputs.pr_number != '' && format('pr-reports/{0}', inputs.pr_number) || 'meshery-server-results' }}
@@ -887,7 +887,7 @@ jobs:
         continue-on-error: true
         uses: stefanzweifel/git-auto-commit-action@v7
         with:
-          commit_message: "[Cloud] Sync UI test results - ${GITHUB_SHA}"
+          commit_message: "[Cloud] Sync UI test results - PR ${{ inputs.pr_number }} @ ${{ inputs.pr_commit_sha }}"
           commit_options: --signoff
           repository: qa
           file_pattern: ${{ inputs.pr_number != '' && format('pr-reports/{0}', inputs.pr_number) || 'remote-provider-results' }}
@@ -925,6 +925,7 @@ jobs:
           fetch-depth: 1
           sparse-checkout: |
             .github/actions/cloud-comment
+            .github/scripts
           sparse-checkout-cone-mode: false
 
       - name: Comment starting
@@ -1189,10 +1190,11 @@ jobs:
 
       - name: Commit & push e2e results to qa
         if: ${{ !cancelled() && steps.checkout-qa.outcome == 'success' }}
+        id: commit-e2e-qa
         continue-on-error: true
         uses: stefanzweifel/git-auto-commit-action@v7
         with:
-          commit_message: "[Cloud] Sync e2e results - ${GITHUB_SHA}"
+          commit_message: "[Cloud] Sync e2e results - PR ${{ inputs.pr_number }} @ ${{ inputs.pr_commit_sha }}"
           commit_options: --signoff
           repository: qa
           file_pattern: ${{ inputs.pr_number != '' && format('pr-reports/{0}', inputs.pr_number) || 'remote-provider-results' }}
@@ -1200,5 +1202,47 @@ jobs:
           commit_user_email: ci@meshery.io
         env:
           GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+
+      # Put the failed tests and a link to their published results on the
+      # originating Cloud PR. The list is read from the Allure results (spec,
+      # test, first error line), which is what the grep-based comment above
+      # cannot give: it matches console text and loses the spec names.
+      # The qa links point at the committed results, so they are only posted
+      # when that push succeeded; otherwise the comment says it did not publish
+      # and points at the run artifact, which is uploaded unconditionally.
+      - name: Comment e2e failed-test details and report links
+        if: ${{ !cancelled() && inputs.pr_number != '' && steps.e2e.outcome == 'failure' }}
+        env:
+          QA_PUSHED: ${{ steps.commit-e2e-qa.outcome == 'success' }}
+        shell: bash
+        run: |
+          RUN_URL="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          if [ -d meshery-cloud/ui/allure-results ]; then
+            SUMMARY=$(node .github/scripts/summarize-allure-failures.cjs meshery-cloud/ui/allure-results 3500 || echo "(could not read the Allure results)")
+          else
+            SUMMARY="(no Allure results were produced; see the run log)"
+          fi
+          if [ "$QA_PUSHED" = "true" ]; then
+            LINKS="[Published results (qa, pr-reports/${PR_NUMBER})](https://github.com/meshery-extensions/qa/tree/master/pr-reports/${PR_NUMBER}/remote-provider-results) | [Run and downloadable results artifact](${RUN_URL}#artifacts) | [qa.meshery.io](https://qa.meshery.io/)"
+          else
+            LINKS="Results were not published to qa for this run. [Run and downloadable results artifact](${RUN_URL}#artifacts)"
+          fi
+          {
+            echo 'E2E_REPORT_COMMENT<<EOF_e2e_report_5d1c'
+            echo "$SUMMARY"
+            echo
+            echo "$LINKS"
+            echo 'EOF_e2e_report_5d1c'
+          } >> "$GITHUB_ENV"
+
+      - name: Post e2e failed-test details and report links
+        if: ${{ !cancelled() && inputs.pr_number != '' && steps.e2e.outcome == 'failure' }}
+        uses: ./.github/actions/cloud-comment
+        with:
+          id: cloud-e2e-tests
+          message: |
+            :bar_chart: **Cloud Playwright e2e failure report**
+
+            ${{ env.E2E_REPORT_COMMENT }}
 
       #------------------------------------------
