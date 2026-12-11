@@ -170,9 +170,11 @@ jobs:
           token: ${{ secrets.GH_ACCESS_TOKEN }}
 
       - name: Set Release extensions
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -s https://api.github.com/repos/meshery-extensions/meshery-extensions-packages/releases > extension_releases.json
-          TAG=$(jq -r '.[0].tag_name' extension_releases.json)
+          curl -sf -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/meshery-extensions/meshery-extensions-packages/releases > extension_releases.json
+          TAG=$(jq -er '.[0].tag_name' extension_releases.json)
           echo "tag=$TAG" >> $GITHUB_ENV
 
       - name: Update /etc/hosts
