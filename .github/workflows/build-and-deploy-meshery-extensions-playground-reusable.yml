@@ -225,7 +225,12 @@ jobs:
           docker run --rm -v "$PWD/smoke:/smoke" --entrypoint /smoke/plugincheck "$IMAGE" "$PLUGIN"
 
           echo "== Server stays up across an anonymous page load and an extension load"
+          # PROVIDER_BASE_URLS mirrors deploy/prod/kanvas.yaml. Left unset, the server
+          # registers every default remote; with PROVIDER_CAPABILITIES_FILEPATH set each
+          # of them publishes "Layer5", and since meshery v1.0.87 (meshery/meshery#25392)
+          # an ambiguous PROVIDER makes the server exit at startup.
           docker run -d --name kanvas-smoke -p 9081:8080 \
+            -e PROVIDER_BASE_URLS=https://cloud.kanvas.new \
             -e PROVIDER=Layer5 -e PLAYGROUND=true -e DISABLE_OPERATOR=true \
             -e SKIP_DOWNLOAD_EXTENSIONS=true \
             -e PROVIDER_CAPABILITIES_FILEPATH=$PROVIDER_DIR/capabilities.json \
@@ -234,11 +239,18 @@ jobs:
             curl -s -o /dev/null http://localhost:9081/ && break
             sleep 2
           done
-          curl -s -o /dev/null -w "/extension/meshmap -> %{http_code}\n" http://localhost:9081/extension/meshmap
-          curl -s -o /dev/null -w "/api/provider/extension/ -> %{http_code}\n" http://localhost:9081/api/provider/extension/
+          # `|| true`: a server that exited leaves curl unable to connect (exit 7), and
+          # under `set -e` that would end the step before the logs below are printed.
+          curl -s -o /dev/null -w "/extension/meshmap -> %{http_code}\n" http://localhost:9081/extension/meshmap || true
+          curl -s -o /dev/null -w "/api/provider/extension/ -> %{http_code}\n" http://localhost:9081/api/provider/extension/ || true
           sleep 15
           RUNNING=$(docker inspect -f '{{.State.Running}}' kanvas-smoke)
           docker logs kanvas-smoke 2>&1 | grep -E "fatal error|panic:" && RUNNING=false || true
+          if [ "$RUNNING" != "true" ]; then
+            echo "::group::kanvas-smoke container logs"
+            docker logs --tail 200 kanvas-smoke 2>&1 || true
+            echo "::endgroup::"
+          fi
           docker rm -f kanvas-smoke >/dev/null
           if [ "$RUNNING" != "true" ]; then
             echo "::error::Meshery server in the Kanvas image did not stay up"
