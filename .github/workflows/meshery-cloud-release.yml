@@ -311,6 +311,7 @@ jobs:
       uses: appleboy/ssh-action@master
       env:
           GIT_VERSION: ${{inputs.release-environment}}-${{inputs.release-version}}
+          RELEASE_VERSION: ${{ inputs.release-version }}
           GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
           SUPPORT_CASE_TOKEN_SECRET: ${{ secrets.SUPPORT_CASE_TOKEN_SECRET }}
           SUPPORT_FEEDBACK_GITHUB_TOKEN: ${{ secrets.SUPPORT_FEEDBACK_GITHUB_TOKEN }}
@@ -321,14 +322,24 @@ jobs:
         key: ${{ secrets.OCI_BASTION_KEY }}
         port: 22
         envs: 
-            GIT_VERSION, GH_ACCESS_TOKEN, SUPPORT_CASE_TOKEN_SECRET, SUPPORT_FEEDBACK_GITHUB_TOKEN, GDRIVE_OAUTH_CLIENT_SECRET_PRODUCTION
+            GIT_VERSION, RELEASE_VERSION, GH_ACCESS_TOKEN, SUPPORT_CASE_TOKEN_SECRET, SUPPORT_FEEDBACK_GITHUB_TOKEN, GDRIVE_OAUTH_CLIENT_SECRET_PRODUCTION
         # It is important to use bash, specifically so that git works
         # and can use the GH_ACCESS_TOKEN env var properly
         script: |
           bash
           set -e
           helm repo update layer5
-          cd deploy/meshery-cloud && git pull https://l5io:$GH_ACCESS_TOKEN@github.com/layer5io/meshery-cloud.git master
+          # Take the chart and values from the release tag the image was built
+          # from, not from master, and refuse a checkout with local changes.
+          cd deploy/meshery-cloud
+          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+            echo "deploy/meshery-cloud has local changes; refusing to deploy a modified checkout:"
+            git status --short --untracked-files=no
+            exit 1
+          fi
+          git fetch "https://l5io:${GH_ACCESS_TOKEN}@github.com/layer5io/meshery-cloud.git" "refs/tags/${RELEASE_VERSION}"
+          git checkout --detach FETCH_HEAD
+          git log -1 --oneline
           cd ../..
           kubectl config use-context prod
           # The chart renders the support-case keys and the Drive OAuth client
