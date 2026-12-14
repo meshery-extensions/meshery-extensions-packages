@@ -242,13 +242,20 @@ jobs:
         path: meshery-cloud
         fetch-depth: 1
         token: ${{ secrets.GH_ACCESS_TOKEN }}
-        # Allow deploying from a configurable branch/tag (defaults to master) instead of the release version tag,
-        # which may not exist yet when this workflow runs.
-        ref: ${{ inputs.branch }}
+        # Build the release tag being deployed, never the moving tip of master:
+        # a master build ships commits merged after the release under its
+        # version. Production is dispatched on `release: released`, so the
+        # tag exists; a version with no tag fails here instead of deploying.
+        # The `branch` input applies to staging only.
+        ref: refs/tags/${{ inputs.release-version }}
 
     - name: Capture Cloud commit SHA
       working-directory: meshery-cloud
-      run: echo "GIT_COMMITSHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      run: |
+        echo "GIT_COMMITSHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+        echo "Building ${RELEASE_VERSION} at $(git rev-parse HEAD)"
+      env:
+        RELEASE_VERSION: ${{ inputs.release-version }}
 
     # Reclaim disk on the hosted runner before the multi-stage image build.
     # The prod image bundles a Go server, a Node/Next.js UI build, and academy
