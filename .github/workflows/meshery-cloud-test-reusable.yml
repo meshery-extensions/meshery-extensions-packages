@@ -631,6 +631,62 @@ jobs:
             exit 1
           fi
 
+  # ---------------------------------------------------------------------------
+  # Cloud's direct SQL against a database migrated by the Kratos binary its
+  # chart pins. The head under test owns the script; this job only provides
+  # the toolchain. A head without the script passes with a notice.
+  # ---------------------------------------------------------------------------
+  kratos-schema-contract:
+    name: Kratos schema contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Cloud code
+        timeout-minutes: 5
+        uses: actions/checkout@v7
+        with:
+          repository: layer5io/meshery-cloud
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/head', inputs.pr_number) || inputs.pr_commit_sha }}
+          fetch-depth: 1
+          path: meshery-cloud
+          token: ${{ secrets.GH_ACCESS_TOKEN }}
+
+      - name: Look for the contract script
+        id: script
+        run: |
+          if [ -f meshery-cloud/.github/scripts/kratos-schema-contract.sh ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::This Cloud version has no .github/scripts/kratos-schema-contract.sh; the Kratos schema contract did not run."
+          fi
+
+      - name: Setup Go
+        if: ${{ steps.script.outputs.present == 'true' }}
+        timeout-minutes: 5
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: meshery-cloud/go.mod
+          cache: true
+          cache-dependency-path: meshery-cloud/go.sum
+
+      - name: Setup Helm
+        if: ${{ steps.script.outputs.present == 'true' }}
+        timeout-minutes: 5
+        uses: azure/setup-helm@v5
+        with:
+          version: v3.19.4
+
+      - name: Start PostgreSQL
+        if: ${{ steps.script.outputs.present == 'true' }}
+        working-directory: meshery-cloud
+        run: bash .github/scripts/kratos-schema-contract.sh postgres
+
+      - name: Run Cloud's Kratos schema tests
+        if: ${{ steps.script.outputs.present == 'true' }}
+        working-directory: meshery-cloud
+        run: bash .github/scripts/kratos-schema-contract.sh run
+
   ui-tests:
     name: UI Tests
     runs-on: ubuntu-24.04
