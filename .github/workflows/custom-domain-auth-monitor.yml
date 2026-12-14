@@ -59,11 +59,20 @@ jobs:
           sparse-checkout-cone-mode: false
           token: ${{ secrets.GH_ACCESS_TOKEN }}
 
+      # meshery-cloud refs install ui/ with npm or with pnpm; the lockfile says which.
+      - name: Setup pnpm
+        if: hashFiles('ui/pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: ui/package.json
+
       - uses: actions/setup-node@v7
         with:
           node-version: "22.x"
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache: ${{ hashFiles('ui/pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
+          cache-dependency-path: |
+            ui/package-lock.json
+            ui/pnpm-lock.yaml
 
       # Ided so every probe below can depend on them explicitly. The probes
       # are independent OF EACH OTHER but not of setup: without node_modules
@@ -73,7 +82,12 @@ jobs:
       # cause.
       - name: Install UI dependencies
         id: install-deps
-        run: npm ci --no-audit --no-fund
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            npm ci --no-audit --no-fund
+          fi
 
       - name: Install Playwright chromium
         id: install-browser
@@ -156,7 +170,7 @@ jobs:
       # implicit `success()`, so the tiers are independent OF EACH OTHER,
       # and a red custom-domain probe must not silently discard the OAuth
       # result. The two `steps.install-*.conclusion` conjuncts keep them
-      # dependent on SETUP: a failed `npm ci` must produce ONE error
+      # dependent on SETUP: a failed install must produce ONE error
       # naming itself, not six probe and assertion errors describing its
       # consequences.
       - name: Probe the deployed OAuth redirect contract

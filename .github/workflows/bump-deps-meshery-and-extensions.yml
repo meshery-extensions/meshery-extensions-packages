@@ -137,14 +137,28 @@ jobs:
           repository: layer5io/meshery-cloud
           fetch-depth: 1
           token: ${{ secrets.GH_ACCESS_TOKEN }}
+      # meshery-cloud refs install ui/ with npm or with pnpm; the lockfile says which.
+      - name: Setup pnpm
+        if: hashFiles('ui/pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: ui/package.json
+
       - uses: actions/setup-node@v7
         with:
           node-version: "22"
-          cache: "npm"
-          cache-dependency-path: '**/package-lock.json'
+          cache: ${{ hashFiles('ui/pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
+          cache-dependency-path: |
+            **/package-lock.json
+            ui/pnpm-lock.yaml
       - name: Make changes to pull request
         working-directory: ui
-        run: npm install ${{github.event.inputs.dependencies}}@${{ github.event.inputs.version }}
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm add ${{github.event.inputs.dependencies}}@${{ github.event.inputs.version }}
+          else
+            npm install ${{github.event.inputs.dependencies}}@${{ github.event.inputs.version }}
+          fi
       - name: Create Pull Request
         id: cpr
         uses: peter-evans/create-pull-request@v7
@@ -159,7 +173,7 @@ jobs:
           title: '[Chore]: Bump ${{github.event.inputs.dependencies}} v${{ github.event.inputs.version }}'
           add-paths: |
             ui/package.json
-            ui/package-lock.json
+            ui/*-lock.*
           body: |
             Update to ${{github.event.inputs.dependencies}} v${{ github.event.inputs.version }}
             
