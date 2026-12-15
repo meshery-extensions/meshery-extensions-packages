@@ -4,7 +4,7 @@ import LogoIcon from "../src/assets/meshery-logo.svg";
 
 const useScript = (url, embedId) => {
   useEffect(() => {
-    if (!url) return;
+    if (typeof url !== "string" || !url) return;
 
     const script = document.createElement("script");
     script.src = url;
@@ -73,26 +73,28 @@ const MesheryDesignEmbed = ({
   style = {},
   showLogo = true,
 }) => {
-  useScript(embedScriptSrc, embedId);
+  const safeEmbedId = typeof embedId === "string" ? embedId : "";
+
+  useScript(embedScriptSrc, safeEmbedId);
 
   return (
     <div style={{ position: "relative", width: "100%", height: "30rem", ...style }}>
       {/* CSS Override for hiding original toolbar */}
-      {embedId && (
+      {safeEmbedId && (
         <style>
           {`
-            #${embedId} .toolbar,
-            #${embedId} .water-mark {
+            #${safeEmbedId} .toolbar,
+            #${safeEmbedId} .water-mark {
               display: none;
             }
           `}
         </style>
       )}
       
-      <div id={embedId} style={{ width: "100%", height: "100%" }}></div>
+      <div id={safeEmbedId} style={{ width: "100%", height: "100%" }}></div>
       
       {/* Custom React Component Toolbar */}
-      {showLogo && <CustomMesheryToolbar embedId={embedId} />}
+      {showLogo && <CustomMesheryToolbar embedId={safeEmbedId} />}
     </div>
   );
 };
