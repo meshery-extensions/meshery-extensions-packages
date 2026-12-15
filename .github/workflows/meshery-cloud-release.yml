@@ -117,6 +117,7 @@ jobs:
           make server-event-audit
 
   staging:
+    needs: lint-fix
     if: inputs.release-environment == 'staging'
     name: Staging - Docker build and push
     runs-on: ubuntu-24.04
