@@ -121,6 +121,8 @@ git sparse-checkout reapply
 
 In the second block, `vi .git/info/sparse-checkout` means writing those three pattern lines (`/*`, `!/*/`, `/.github/`) into that file; agents without an interactive editor should write the file directly.
 
+Assets are left out of the sparse clone on purpose, and this repository's standing rule is never to widen its sparse checkout to them. Asset work adds them explicitly, after the steps above, with `git sparse-checkout add assets`.
+
 ### Implementing Sparse Checkout
 
 #### In GitHub Actions:
