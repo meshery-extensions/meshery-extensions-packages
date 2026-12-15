@@ -85,6 +85,13 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27"
+      # meshery-cloud refs install ui/ with npm or with pnpm; the lockfile says which.
+      - name: Setup pnpm
+        if: hashFiles('meshery-cloud/ui/pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: meshery-cloud/ui/package.json
+
       - name: Install prettier and eslint
         run: |
            npm i -g prettier;

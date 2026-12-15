@@ -749,14 +749,23 @@ jobs:
       #------------------------------------------
 
       #------------------------------------------
+      # meshery-cloud refs install ui/ with npm or with pnpm; the lockfile says which.
+      - name: Setup pnpm
+        if: hashFiles('meshery-cloud/ui/pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: meshery-cloud/ui/package.json
+
       - name: Setup Node.js
         id: setup-node
         timeout-minutes: 5
         uses: actions/setup-node@v7
         with:
           node-version: ${{ inputs.node_version }}
-          cache: "npm"
-          cache-dependency-path: meshery-cloud/ui/package-lock.json
+          cache: ${{ hashFiles('meshery-cloud/ui/pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
+          cache-dependency-path: |
+            meshery-cloud/ui/package-lock.json
+            meshery-cloud/ui/pnpm-lock.yaml
 
       - name: Comment Node setup success
         if: steps.setup-node.outcome == 'success'
@@ -1001,13 +1010,22 @@ jobs:
           path: meshery-cloud
           token: ${{ secrets.GH_ACCESS_TOKEN }}
 
+      # meshery-cloud refs install ui/ with npm or with pnpm; the lockfile says which.
+      - name: Setup pnpm
+        if: hashFiles('meshery-cloud/ui/pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@v5
+        with:
+          package_json_file: meshery-cloud/ui/package.json
+
       - name: Setup Node.js
         timeout-minutes: 5
         uses: actions/setup-node@v7
         with:
           node-version: ${{ inputs.node_version }}
-          cache: 'npm'
-          cache-dependency-path: meshery-cloud/ui/package-lock.json
+          cache: ${{ hashFiles('meshery-cloud/ui/pnpm-lock.yaml') != '' && 'pnpm' || 'npm' }}
+          cache-dependency-path: |
+            meshery-cloud/ui/package-lock.json
+            meshery-cloud/ui/pnpm-lock.yaml
 
       - name: Install Cloud UI dependencies
         timeout-minutes: 10
@@ -1022,7 +1040,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ hashFiles('meshery-cloud/ui/package-lock.json') }}
+          key: playwright-${{ hashFiles('meshery-cloud/ui/package-lock.json', 'meshery-cloud/ui/pnpm-lock.yaml') }}
 
       # Run 37973259423 hung here for 74m inside the `apt-get update` that
       # `--with-deps` runs, with no test ever started, holding a Cloud release
