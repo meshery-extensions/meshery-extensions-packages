@@ -92,24 +92,29 @@ jobs:
         with:
           package_json_file: meshery-cloud/ui/package.json
 
-      - name: Install prettier and eslint
+      # Check only: a release must not push lint fixes of its own, and each
+      # command runs on its own line so a failure fails the step.
+      - name: Install UI dependencies
+        working-directory: meshery-cloud/ui
         run: |
-           npm i -g prettier;
-           npm i -g eslint;
-      - name: Lint UI and Backend
+          set -euo pipefail
+          if [ -f pnpm-lock.yaml ]; then
+            pnpm install --frozen-lockfile
+          else
+            npm ci
+          fi
+      - name: Lint UI
+        working-directory: meshery-cloud/ui
         run: |
-          cd meshery-cloud
-          make ui-lint-fix
-          make cloud-lint-fix
-      - name: Commit Changes
-        uses: stefanzweifel/git-auto-commit-action@v7
-        with:
-          commit_user_name: l5io
-          commit_user_email: l5io@layer5.io
-          commit_author: ${{ github.actor }} <${{ github.actor }}@users.noreply.github.com>
-          commit_options: '--signoff'
-          commit_message: '[CI] Lint fix backend/ui'
-          repository: meshery-cloud
+          set -euo pipefail
+          npx --no-install eslint .
+      # Gated backend check: the event audit is clean on master. golangci-lint
+      # (126 findings) and gofmt (2 files) are not yet, so they are not gated here.
+      - name: Audit backend events
+        working-directory: meshery-cloud
+        run: |
+          set -euo pipefail
+          make server-event-audit
 
   staging:
     if: inputs.release-environment == 'staging'
