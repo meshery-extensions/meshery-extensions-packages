@@ -139,13 +139,10 @@ In the second block, `vi .git/info/sparse-checkout` means writing those three pa
 #### Command Line:
 
 ```bash
-# Initial sparse clone
+# Initial sparse clone, with the README's steps
 git clone --filter=blob:none --sparse https://github.com/meshery-extensions/meshery-extensions-packages
 cd meshery-extensions-packages
-
-# Add specific directories
-git sparse-checkout add assets/badges
-git sparse-checkout add action-assets/2024@11
+git sparse-checkout add assets
 
 # List current sparse checkout
 git sparse-checkout list
@@ -488,7 +485,7 @@ done
 ### 2. Storage Management
 
 ```yaml
-# Cleanup old snapshots workflow
+# Cleanup old snapshots workflow. This one job keeps action-assets, because it prunes and commits the snapshots stored there.
 name: Cleanup Old Snapshots
 on:
   schedule:
@@ -538,10 +535,9 @@ jobs:
 
 **Solution:**
 ```bash
-# Use sparse checkout
-git clone --filter=blob:none --sparse \
-  https://github.com/meshery-extensions/meshery-extensions-packages
-git sparse-checkout add <needed-directory>
+# Use sparse checkout, with the README's steps
+git clone --filter=blob:none --sparse https://github.com/meshery-extensions/meshery-extensions-packages
+git sparse-checkout add assets
 ```
 
 #### Issue: "Snapshot upload fails intermittently"
