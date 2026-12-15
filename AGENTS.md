@@ -106,6 +106,7 @@ Any agent or device that clones this repository must make the sparse clone the R
 
 ```shell
 git clone --filter=blob:none --sparse https://github.com/meshery-extensions/meshery-extensions-packages
+cd meshery-extensions-packages
 git sparse-checkout add assets
 ```
 
@@ -139,7 +140,7 @@ In the second block, `vi .git/info/sparse-checkout` means writing those three pa
 #### Command Line:
 
 ```bash
-# Initial sparse clone, with the README's steps
+# Initial sparse clone, with the README's first steps; the full procedure, including the .github patterns, is under Cloning This Repository
 git clone --filter=blob:none --sparse https://github.com/meshery-extensions/meshery-extensions-packages
 cd meshery-extensions-packages
 git sparse-checkout add assets
@@ -535,8 +536,9 @@ jobs:
 
 **Solution:**
 ```bash
-# Use sparse checkout, with the README's steps
+# Use sparse checkout; the full procedure, including the .github patterns, is under Cloning This Repository
 git clone --filter=blob:none --sparse https://github.com/meshery-extensions/meshery-extensions-packages
+cd meshery-extensions-packages
 git sparse-checkout add assets
 ```
 
