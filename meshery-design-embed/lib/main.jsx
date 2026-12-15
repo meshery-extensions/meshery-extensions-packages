@@ -1,36 +1,38 @@
 /* eslint react/prop-types: 0 */
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import LogoIcon from "../src/assets/meshery-logo.svg";
 
 const useScript = (url, embedId) => {
-  const [loaded, setLoaded] = useState(false);
-
   useEffect(() => {
-    if (loaded) return;
+    if (!url) return;
 
     const script = document.createElement("script");
     script.src = url;
     script.async = true;
     // script is a module (this is required for module to work
     script.type = "module";
-    document.body.appendChild(script);
 
     script.onload = () => {
       // emit DomcontentLoaded event
       // this is required for the module to work
       // as it is dependent on the DOM
       document.dispatchEvent(new Event("DOMContentLoaded"));
-      setLoaded(true);
     };
+
+    document.body.appendChild(script);
 
     return () => {
-      document.body.removeChild(script);
+      script.onload = null;
+      if (script.parentNode) {
+        script.parentNode.removeChild(script);
+      }
     };
-  }, [url, loaded, embedId]);
+  }, [url, embedId]);
 };
 
-const CustomMesheryToolbar = ({ embedId }) => {
+const CustomMesheryToolbar = ({ embedId = "" }) => {
   const extractUUID = (str) => {
+    if (typeof str !== "string") return "";
     const prefix = "embedded-design-";
     return str.startsWith(prefix) ? str.slice(prefix.length) : "";
   };
@@ -76,14 +78,16 @@ const MesheryDesignEmbed = ({
   return (
     <div style={{ position: "relative", width: "100%", height: "30rem", ...style }}>
       {/* CSS Override for hiding original toolbar */}
-      <style>
-        {`
-          #${embedId} .toolbar,
-          #${embedId} .water-mark {
-            display: none;
-          }
-        `}
-      </style>
+      {embedId && (
+        <style>
+          {`
+            #${embedId} .toolbar,
+            #${embedId} .water-mark {
+              display: none;
+            }
+          `}
+        </style>
+      )}
       
       <div id={embedId} style={{ width: "100%", height: "100%" }}></div>
       
