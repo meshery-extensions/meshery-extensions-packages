@@ -100,6 +100,26 @@ The `meshery-extensions-packages` repository contains:
 
 **Without sparse checkout, cloning can take 15+ minutes and consume 10+ GB.**
 
+### Cloning This Repository
+
+Any agent or device that clones this repository must make the sparse clone the README describes, using the README's steps exactly:
+
+```shell
+git clone --filter=blob:none --sparse https://github.com/meshery-extensions/meshery-extensions-packages
+git sparse-checkout add assets
+```
+
+```shell
+git sparse-checkout init --no-cone
+vi .git/info/sparse-checkout
+/*
+!/*/
+/.github/
+git sparse-checkout reapply
+```
+
+In the second block, `vi .git/info/sparse-checkout` means writing those three pattern lines (`/*`, `!/*/`, `/.github/`) into that file; agents without an interactive editor should write the file directly.
+
 ### Implementing Sparse Checkout
 
 #### In GitHub Actions:
