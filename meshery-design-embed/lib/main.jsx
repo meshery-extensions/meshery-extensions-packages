@@ -13,6 +13,7 @@ const useScript = (url, embedId) => {
       return;
     }
 
+    const container = document.getElementById(embedId);
     const script = document.createElement("script");
     script.src = url;
     script.async = true;
@@ -33,7 +34,6 @@ const useScript = (url, embedId) => {
       if (script.parentNode) {
         script.parentNode.removeChild(script);
       }
-      const container = document.getElementById(embedId);
       if (container) {
         container.replaceChildren();
         container.classList.remove("embed-design-container");
