@@ -487,7 +487,7 @@ jobs:
             echo "::warning::Changed-files lookup failed; running the gate rather than skipping it."
             exit 0
           fi
-          if printf '%s\n' "$files" | grep -Eq '^(ui/e2e/auth/custom-domain-|ui/e2e/auth/oauth-signin-matrix\.spec\.ts|ui/e2e/auth/oauth-link-academy\.spec\.ts|ui/e2e/auth/academy-enroll-deeplink\.spec\.ts|ui/e2e/auth/oauth-deeplink-entry\.spec\.ts|ui/e2e/helpers/(custom-domain-auth|oauth-targets|oauth-credentials|oidc-start-contract|live-tiers|live-preconditions)\.ts|\.github/scripts/assert-playwright-coverage\.js|ui/e2e/scripts/expected-custom-domain-cells\.ts|ui/e2e/global-setup\.ts|ui/playwright\.config\.ts|server/handlers/(hydra_browser_proxy|auth_flow_continue|flow_emails|auth_flow|auth|kratos|oidc)\.go|server/domain_routing/|server/router/router\.go|server/handlers/(custom_domain_hydra_leg_test|hydra_browser_proxy_test|auth_flow_test|auth_test|oidc_first_login_test)\.go|go\.mod|go\.sum)'; then
+          if printf '%s\n' "$files" | grep -Eq '^(ui/e2e/auth/custom-domain-|ui/e2e/auth/oauth-signin-matrix\.spec\.ts|ui/e2e/auth/oauth-link-academy\.spec\.ts|ui/e2e/auth/academy-enroll-deeplink\.spec\.ts|ui/e2e/auth/oauth-deeplink-entry\.spec\.ts|ui/e2e/helpers/(custom-domain-auth|oauth-targets|oauth-credentials|oidc-start-contract|live-tiers|live-preconditions)\.ts|\.github/scripts/assert-playwright-coverage\.js|ui/e2e/scripts/expected-custom-domain-cells\.ts|ui/e2e/global-setup\.ts|ui/playwright\.config\.ts|server/handlers/(hydra_browser_proxy|auth_flow_continue|flow_emails|auth_flow|auth|kratos|oidc|hydra_public_relay|oauth_authorization_server_metadata)\.go|server/domain_routing/|server/router/(router|cors)\.go|server/handlers/(custom_domain_hydra_leg_test|hydra_browser_proxy_test|auth_flow_test|auth_test|oidc_first_login_test)\.go|go\.mod|go\.sum)'; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
             echo "A tracked path changed; running the gate."
           else
@@ -689,6 +689,56 @@ jobs:
         if: ${{ steps.script.outputs.present == 'true' }}
         working-directory: meshery-cloud
         run: bash .github/scripts/kratos-schema-contract.sh run
+
+  # ---------------------------------------------------------------------------
+  # Error registry, migrated from layer5io/meshery-cloud
+  # (error-registry-guard.yml). Runs Cloud's own check on the head under test.
+  # Its output can quote Cloud's private code, so it goes to a runner temp file
+  # that is never printed here; the failure message only says where to look.
+  # ---------------------------------------------------------------------------
+  error-registry:
+    name: Error registry
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Cloud code
+        timeout-minutes: 5
+        uses: actions/checkout@v7
+        with:
+          repository: layer5io/meshery-cloud
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/head', inputs.pr_number) || inputs.pr_commit_sha }}
+          fetch-depth: 1
+          path: meshery-cloud
+          token: ${{ secrets.GH_ACCESS_TOKEN }}
+
+      - name: Look for the registry check script
+        id: script
+        run: |
+          if [ -f meshery-cloud/install/scripts/ci/check-error-registry.sh ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::This Cloud version has no install/scripts/ci/check-error-registry.sh; the error registry check did not run."
+          fi
+
+      - name: Setup Go
+        if: ${{ steps.script.outputs.present == 'true' }}
+        timeout-minutes: 5
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: meshery-cloud/go.mod
+          cache: true
+          cache-dependency-path: meshery-cloud/go.sum
+
+      - name: Check the error registry against the code
+        if: ${{ steps.script.outputs.present == 'true' }}
+        working-directory: meshery-cloud
+        run: |
+          if ! bash install/scripts/ci/check-error-registry.sh > "$RUNNER_TEMP/error-registry.log" 2>&1; then
+            echo "::error::Cloud's error registry check failed. Run make error-check in layer5io/meshery-cloud to see the details, then run make error and commit the regenerated registry."
+            exit 1
+          fi
+          echo "Cloud's error registry matches the code."
 
   ui-tests:
     name: UI Tests
