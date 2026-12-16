@@ -88,6 +88,7 @@ jobs:
           fetch-depth: 1
           sparse-checkout: |
             .github/actions/cloud-comment
+            .github/actions/run-on-bastion
           sparse-checkout-cone-mode: false
 
       - name: comment success
@@ -232,7 +233,8 @@ jobs:
 
       - name: Deploy staging on OCI OKE
         id: deploy
-        uses: appleboy/ssh-action@master
+        timeout-minutes: 10
+        uses: ./.github/actions/run-on-bastion
         env:
             PR_NUMBER: ${{env.PR_NUMBER}}
             IMAGE_TAG: ${{env.IMAGE_TAG}}
@@ -242,7 +244,6 @@ jobs:
           host: ${{ secrets.OCI_BASTION_HOST }}
           username: ${{ secrets.OCI_BASTION_USERNAME }}
           key: ${{ secrets.OCI_BASTION_KEY }}
-          port: 22
           envs: PR_NUMBER,IMAGE_TAG,GH_ACCESS_TOKEN,GDRIVE_OAUTH_CLIENT_SECRET_STAGING
           # This script will exit immediately if any command fails.
           # The checkout is moved to layer5io/meshery-cloud master by URL, as the
@@ -250,8 +251,7 @@ jobs:
           # of the checkout on the deploy host. A checkout with local changes fails
           # the deploy rather than deploying a modified tree (see #779).
           script: |
-            bash
-            set -e 
+            set -e
             helm repo update layer5
             cd deploy/meshery-cloud
             if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -259,12 +259,17 @@ jobs:
               git status --short --untracked-files=no
               exit 1
             fi
-            git fetch "https://l5io:${GH_ACCESS_TOKEN}@github.com/layer5io/meshery-cloud.git" master
+            # git asks this helper for the token, so it is never in an argument.
+            git -c credential.helper= \
+              -c credential.helper='!f() { test "$1" = get && printf "username=l5io\npassword=%s\n" "$GH_ACCESS_TOKEN"; }; f' \
+              fetch https://github.com/layer5io/meshery-cloud.git master
             git checkout -B master FETCH_HEAD
             git log -1 --oneline
             cd ../..
             kubectl config use-context staging 
-            helm upgrade -f ~/deploy/meshery-cloud/install/environment/staging/values.yaml cloud ~/deploy/meshery-cloud/install/kubernetes/helm/layer5-cloud/ -n staging --set=image.tag=$IMAGE_TAG --set-file env.githubAppPrivateKey=./deploy/meshery-cloud/install/environment/staging/github/layer5-cloud-staging.pem --set-file 'kratos.kratos.emailTemplates.recovery.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-recover-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.recovery.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-recover.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-verify-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-verify.body.gotmpl             --set-string env.gdriveOAuthClientSecret="$GDRIVE_OAUTH_CLIENT_SECRET_STAGING"
+            # Secrets reach helm through file descriptors: --set-string would put them
+            # in its arguments, which any account on the bastion can list.
+            helm upgrade -f ~/deploy/meshery-cloud/install/environment/staging/values.yaml cloud ~/deploy/meshery-cloud/install/kubernetes/helm/layer5-cloud/ -n staging --set=image.tag=$IMAGE_TAG --set-file env.githubAppPrivateKey=./deploy/meshery-cloud/install/environment/staging/github/layer5-cloud-staging.pem --set-file 'kratos.kratos.emailTemplates.recovery.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-recover-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.recovery.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-recover.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-verify-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-verify.body.gotmpl --set-file env.gdriveOAuthClientSecret=<(printf %s "$GDRIVE_OAUTH_CLIENT_SECRET_STAGING")
       - name: comment success
         if: success()
         uses: ./.github/actions/cloud-comment

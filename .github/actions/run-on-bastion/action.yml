@@ -1,0 +1,38 @@
+name: 'Run on bastion'
+description: 'Runs a bash script on the bastion over SSH without putting the script or its variables on a command line'
+# Every local account on the bastion can list other accounts' command lines.
+# appleboy/ssh-action sends `envs` as `export NAME='value'` inside the SSH
+# command, which sshd runs as `bash -c "<command>"`, so each value is readable
+# with ps for as long as the script runs. This action sends both over stdin.
+#
+# The script still has to keep secrets out of the arguments of the programs it
+# starts: use a credential helper for git and --set-file for helm.
+inputs:
+  host:
+    description: 'Bastion host'
+    required: true
+  username:
+    description: 'SSH user'
+    required: true
+  key:
+    description: 'SSH private key'
+    required: true
+  envs:
+    description: 'Names, separated by commas or spaces, of variables in the calling step''s env to export to the script'
+    required: false
+    default: ''
+  script:
+    description: 'Bash script to run in the home directory of the SSH user'
+    required: true
+runs:
+  using: 'composite'
+  steps:
+    - name: Run script over SSH
+      shell: bash
+      run: '"$GITHUB_ACTION_PATH/run.sh"'
+      env:
+        BASTION_HOST: ${{ inputs.host }}
+        BASTION_USERNAME: ${{ inputs.username }}
+        BASTION_KEY: ${{ inputs.key }}
+        BASTION_ENVS: ${{ inputs.envs }}
+        BASTION_SCRIPT: ${{ inputs.script }}

@@ -321,6 +321,8 @@ steps:
       echo "::add-mask::$SENSITIVE_VALUE"
 ```
 
+To run a script on the bastion, use `./.github/actions/run-on-bastion`, not `appleboy/ssh-action` with `envs`. Every account on the bastion can list command lines, and ssh-action puts each value on one. Inside the script, keep secrets out of program arguments too: give git a credential helper, and give helm `--set-file key=<(printf %s "$SECRET")` instead of `--set-string`. `run-on-bastion/test_deploys.py` checks this for the meshery-cloud deploys.
+
 ### 4. Conditional Execution
 
 ```yaml

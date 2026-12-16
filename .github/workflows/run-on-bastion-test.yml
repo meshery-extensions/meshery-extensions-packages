@@ -1,0 +1,60 @@
+name: Run on Bastion Test
+on:
+  pull_request:
+    paths:
+      - .github/actions/run-on-bastion/**
+      - .github/workflows/meshery-cloud-build-reusable.yml
+      - .github/workflows/meshery-cloud-release.yml
+      - .github/workflows/run-on-bastion-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: No secret on a command line
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            .github
+          sparse-checkout-cone-mode: false
+      - name: Install test requirements
+        run: |
+          set -euo pipefail
+          command -v /usr/sbin/sshd || { sudo apt-get update && sudo apt-get install -y openssh-server; }
+          python3 -c 'import yaml' || { sudo apt-get update && sudo apt-get install -y python3-yaml; }
+      - name: Run every deploy script against a local SSH server
+        run: python3 .github/actions/run-on-bastion/test_deploys.py
+
+      # The test above calls run.sh itself. This covers action.yml: that the
+      # calling step's env and the inputs reach the script.
+      - name: Start a local SSH server
+        id: server
+        run: |
+          set -euo pipefail
+          dir="$(mktemp -d)"
+          ssh-keygen -q -t ed25519 -N '' -f "$dir/host"
+          ssh-keygen -q -t ed25519 -N '' -f "$dir/user"
+          printf '%s\n' 'ListenAddress 127.0.0.1:2222' "HostKey $dir/host" 'PidFile none' \
+            "AuthorizedKeysFile $dir/user.pub" 'StrictModes no' 'UsePAM no' > "$dir/config"
+          /usr/sbin/sshd -f "$dir/config"
+          { echo "user=$(id -un)"; echo 'key<<END'; cat "$dir/user"; echo END; } >> "$GITHUB_OUTPUT"
+      - name: Run the action against it
+        uses: ./.github/actions/run-on-bastion
+        env:
+          BASTION_PORT: 2222
+          TOKEN: stand-in-value
+        with:
+          host: 127.0.0.1
+          username: ${{ steps.server.outputs.user }}
+          key: ${{ steps.server.outputs.key }}
+          envs: TOKEN
+          script: |
+            set -e
+            [ "$TOKEN" = stand-in-value ]
+            if ps axww -o args= | grep '[s]tand-in-value'; then exit 1; fi
+            echo "The script has the value and no command line shows it."

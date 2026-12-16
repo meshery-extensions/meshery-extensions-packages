@@ -214,8 +214,18 @@ jobs:
             RELEASE_CHANNEL=${{inputs.release-environment}}
           tags: ${{ steps.meta.outputs.tags }}
           platforms: linux/amd64
+      # Into its own folder, so it leaves the meshery-cloud checkout alone.
+      - name: Checkout deploy action
+        uses: actions/checkout@v7
+        with:
+          path: deploy-action
+          fetch-depth: 1
+          sparse-checkout: |
+            .github/actions/run-on-bastion
+          sparse-checkout-cone-mode: false
       - name: Deploy staging on OCI OKE
-        uses: appleboy/ssh-action@master
+        timeout-minutes: 10
+        uses: ./deploy-action/.github/actions/run-on-bastion
         env:
             IMAGE_TAG: ${{ env.IMAGE_TAG }}
             GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
@@ -224,7 +234,6 @@ jobs:
           host: ${{ secrets.OCI_BASTION_HOST }}
           username: ${{ secrets.OCI_BASTION_USERNAME }}
           key: ${{ secrets.OCI_BASTION_KEY }}
-          port: 22
           envs: IMAGE_TAG,GH_ACCESS_TOKEN,GDRIVE_OAUTH_CLIENT_SECRET_STAGING
           # Deploy layer5io/meshery-cloud master: fetch it by URL, as the production
           # deploy does, and fail on a checkout with local changes rather than
@@ -237,12 +246,17 @@ jobs:
               git status --short --untracked-files=no
               exit 1
             fi
-            git fetch "https://l5io:${GH_ACCESS_TOKEN}@github.com/layer5io/meshery-cloud.git" master
+            # git asks this helper for the token, so it is never in an argument.
+            git -c credential.helper= \
+              -c credential.helper='!f() { test "$1" = get && printf "username=l5io\npassword=%s\n" "$GH_ACCESS_TOKEN"; }; f' \
+              fetch https://github.com/layer5io/meshery-cloud.git master
             git checkout -B master FETCH_HEAD
             git log -1 --oneline
             cd ../..
             kubectl config use-context staging
-            helm upgrade --install -f ~/deploy/meshery-cloud/install/environment/staging/values.yaml cloud ~/deploy/meshery-cloud/install/kubernetes/helm/layer5-cloud/ -n staging --set=image.tag=$IMAGE_TAG --set-file env.githubAppPrivateKey=./deploy/meshery-cloud/install/environment/staging/github/layer5-cloud-staging.pem --set-file 'kratos.kratos.emailTemplates.recovery.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-recover-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.recovery.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-recover.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-verify-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-verify.body.gotmpl --set-string env.gdriveOAuthClientSecret="$GDRIVE_OAUTH_CLIENT_SECRET_STAGING"
+            # Secrets reach helm through file descriptors: --set-string would put them
+            # in its arguments, which any account on the bastion can list.
+            helm upgrade --install -f ~/deploy/meshery-cloud/install/environment/staging/values.yaml cloud ~/deploy/meshery-cloud/install/kubernetes/helm/layer5-cloud/ -n staging --set=image.tag=$IMAGE_TAG --set-file env.githubAppPrivateKey=./deploy/meshery-cloud/install/environment/staging/github/layer5-cloud-staging.pem --set-file 'kratos.kratos.emailTemplates.recovery.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-recover-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.recovery.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-recover.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-verify-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-verify.body.gotmpl --set-file env.gdriveOAuthClientSecret=<(printf %s "$GDRIVE_OAUTH_CLIENT_SECRET_STAGING")
   prod:
     if: inputs.release-environment == 'production'
     name: Production - Docker build and push
@@ -320,8 +334,18 @@ jobs:
           TOKEN=${{ secrets.GLOBAL_TOKEN }}
         tags: ${{ steps.meta.outputs.tags }}
         platforms: linux/amd64
+    # Into its own folder, so it leaves the meshery-cloud checkout alone.
+    - name: Checkout deploy action
+      uses: actions/checkout@v7
+      with:
+        path: deploy-action
+        fetch-depth: 1
+        sparse-checkout: |
+          .github/actions/run-on-bastion
+        sparse-checkout-cone-mode: false
     - name: Deploy production on bastion host
-      uses: appleboy/ssh-action@master
+      timeout-minutes: 10
+      uses: ./deploy-action/.github/actions/run-on-bastion
       env:
           GIT_VERSION: ${{inputs.release-environment}}-${{inputs.release-version}}
           RELEASE_VERSION: ${{ inputs.release-version }}
@@ -333,13 +357,9 @@ jobs:
         host: ${{ secrets.OCI_BASTION_HOST }}
         username: ${{ secrets.OCI_BASTION_USERNAME }}
         key: ${{ secrets.OCI_BASTION_KEY }}
-        port: 22
         envs: 
             GIT_VERSION, RELEASE_VERSION, GH_ACCESS_TOKEN, SUPPORT_CASE_TOKEN_SECRET, SUPPORT_FEEDBACK_GITHUB_TOKEN, GDRIVE_OAUTH_CLIENT_SECRET_PRODUCTION
-        # It is important to use bash, specifically so that git works
-        # and can use the GH_ACCESS_TOKEN env var properly
         script: |
-          bash
           set -e
           helm repo update layer5
           # Take the chart and values from the release tag the image was built
@@ -350,7 +370,10 @@ jobs:
             git status --short --untracked-files=no
             exit 1
           fi
-          git fetch "https://l5io:${GH_ACCESS_TOKEN}@github.com/layer5io/meshery-cloud.git" "refs/tags/${RELEASE_VERSION}"
+          # git asks this helper for the token, so it is never in an argument.
+          git -c credential.helper= \
+            -c credential.helper='!f() { test "$1" = get && printf "username=l5io\npassword=%s\n" "$GH_ACCESS_TOKEN"; }; f' \
+            fetch https://github.com/layer5io/meshery-cloud.git "refs/tags/${RELEASE_VERSION}"
           git checkout --detach FETCH_HEAD
           git log -1 --oneline
           cd ../..
@@ -358,7 +381,9 @@ jobs:
           # The chart renders the support-case keys and the Drive OAuth client
           # secret into its Secret only; they come from repo secrets on every
           # deploy so a release never blanks them (#6545, #6547).
-          helm upgrade --install -f ~/deploy/meshery-cloud/install/environment/production/values.yaml cloud ~/deploy/meshery-cloud/install/kubernetes/helm/layer5-cloud/ -n cloud --set=image.tag=$GIT_VERSION --set-file env.githubAppPrivateKey=./deploy/meshery-cloud/install/environment/production/github/production.pem --set-file 'kratos.kratos.emailTemplates.recovery.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-recover-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.recovery.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-recover.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-verify-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-verify.body.gotmpl --set-string env.supportCaseTokenSecret="$SUPPORT_CASE_TOKEN_SECRET" --set-string env.supportFeedbackGithubToken="$SUPPORT_FEEDBACK_GITHUB_TOKEN" --set-string env.gdriveOAuthClientSecret="$GDRIVE_OAUTH_CLIENT_SECRET_PRODUCTION"
+          # Secrets reach helm through file descriptors: --set-string would put them
+          # in its arguments, which any account on the bastion can list.
+          helm upgrade --install -f ~/deploy/meshery-cloud/install/environment/production/values.yaml cloud ~/deploy/meshery-cloud/install/kubernetes/helm/layer5-cloud/ -n cloud --set=image.tag=$GIT_VERSION --set-file env.githubAppPrivateKey=./deploy/meshery-cloud/install/environment/production/github/production.pem --set-file 'kratos.kratos.emailTemplates.recovery.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-recover-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.recovery.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-recover.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-verify-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-verify.body.gotmpl --set-file env.supportCaseTokenSecret=<(printf %s "$SUPPORT_CASE_TOKEN_SECRET") --set-file env.supportFeedbackGithubToken=<(printf %s "$SUPPORT_FEEDBACK_GITHUB_TOKEN") --set-file env.gdriveOAuthClientSecret=<(printf %s "$GDRIVE_OAUTH_CLIENT_SECRET_PRODUCTION")
 
     - name: Send Email on Cloud Release Failure
       if: ${{ failure() }}
