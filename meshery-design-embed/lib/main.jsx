@@ -4,7 +4,14 @@ import LogoIcon from "../src/assets/meshery-logo.svg";
 
 const useScript = (url, embedId) => {
   useEffect(() => {
-    if (typeof url !== "string" || !url) return;
+    if (
+      typeof url !== "string" ||
+      !url ||
+      typeof embedId !== "string" ||
+      !embedId
+    ) {
+      return;
+    }
 
     const script = document.createElement("script");
     script.src = url;
@@ -25,6 +32,11 @@ const useScript = (url, embedId) => {
       script.onload = null;
       if (script.parentNode) {
         script.parentNode.removeChild(script);
+      }
+      const container = document.getElementById(embedId);
+      if (container) {
+        container.replaceChildren();
+        container.classList.remove("embed-design-container");
       }
     };
   }, [url, embedId]);
@@ -75,7 +87,7 @@ const MesheryDesignEmbed = ({
 }) => {
   const safeEmbedId = typeof embedId === "string" ? embedId : "";
 
-  useScript(embedScriptSrc, safeEmbedId);
+  useScript(safeEmbedId ? embedScriptSrc : "", safeEmbedId);
 
   return (
     <div style={{ position: "relative", width: "100%", height: "30rem", ...style }}>
