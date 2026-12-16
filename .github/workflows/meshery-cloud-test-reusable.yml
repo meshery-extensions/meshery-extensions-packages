@@ -229,6 +229,9 @@ jobs:
         if: ${{ !cancelled() && inputs.run_integration_tests }}
         working-directory: meshery-cloud
         shell: bash
+        env:
+          INTEGRATION_TEST_USER_EMAIL: ${{ secrets.INTEGRATION_TEST_USER_EMAIL }}
+          INTEGRATION_TEST_USER_PASSWORD: ${{ secrets.INTEGRATION_TEST_USER_PASSWORD }}
         run: |
           set -o pipefail
           make ENVIRONMENT=staging server-tests-integration 2>&1 | tee /tmp/integration-test-output.txt
