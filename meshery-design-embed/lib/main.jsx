@@ -2,6 +2,57 @@
 import { useEffect } from "react";
 import LogoIcon from "../src/assets/meshery-logo.svg";
 
+const listenersByUrl = new Map();
+const pendingLoads = [];
+let activeLoad = false;
+
+const resolveScriptUrl = (url) => {
+  try {
+    return new URL(url, document.baseURI).href;
+  } catch {
+    return url;
+  }
+};
+
+const dispatchCapturedListeners = (listeners) => {
+  const event = new Event("DOMContentLoaded");
+  for (const { listener } of listeners) {
+    if (typeof listener === "function") {
+      listener.call(document, event);
+    } else if (listener && typeof listener.handleEvent === "function") {
+      listener.handleEvent(event);
+    }
+  }
+};
+
+const cleanupCytoscape = (container) => {
+  if (
+    typeof window === "undefined" ||
+    !window.cy ||
+    typeof window.cy.container !== "function" ||
+    !container
+  ) {
+    return;
+  }
+  const cyContainer = window.cy.container();
+  if (cyContainer && container.contains(cyContainer)) {
+    if (typeof window.cy.destroy === "function") {
+      window.cy.destroy();
+    }
+    window.cy = undefined;
+  }
+};
+
+const drainNextLoad = () => {
+  activeLoad = false;
+  while (pendingLoads.length > 0) {
+    const next = pendingLoads.shift();
+    if (next()) {
+      break;
+    }
+  }
+};
+
 const useScript = (url, embedId) => {
   useEffect(() => {
     if (
@@ -14,25 +65,129 @@ const useScript = (url, embedId) => {
     }
 
     const container = document.getElementById(embedId);
-    const script = document.createElement("script");
-    script.src = url;
-    script.async = true;
-    // script is a module (this is required for module to work
-    script.type = "module";
+    const resolvedUrl = resolveScriptUrl(url);
+    const addedStyles = [];
+    let cancelled = false;
+    let script = null;
+    let releaseQueue = null;
+    let restoreListenerCapture = null;
 
-    script.onload = () => {
-      // emit DomcontentLoaded event
-      // this is required for the module to work
-      // as it is dependent on the DOM
-      document.dispatchEvent(new Event("DOMContentLoaded"));
+    const runWithCapturedStyles = (fn) => {
+      const head = document.head;
+      const existing = head ? new Set(head.children) : null;
+      fn();
+      if (head && existing) {
+        for (const node of head.children) {
+          if (!existing.has(node) && node.tagName === "STYLE") {
+            addedStyles.push(node);
+          }
+        }
+      }
     };
 
-    document.body.appendChild(script);
+    const startLoad = () => {
+      if (cancelled) {
+        return false;
+      }
+
+      activeLoad = true;
+      const captured = [];
+      const hadOwnAdd = Object.prototype.hasOwnProperty.call(
+        document,
+        "addEventListener"
+      );
+      const originalAdd = document.addEventListener;
+      let restored = false;
+
+      const interceptedAdd = function (type, listener, options) {
+        if (type === "DOMContentLoaded" && listener) {
+          captured.push({ listener, options });
+          return;
+        }
+        return originalAdd.call(this, type, listener, options);
+      };
+
+      restoreListenerCapture = () => {
+        if (restored) return;
+        restored = true;
+        if (document.addEventListener === interceptedAdd) {
+          if (hadOwnAdd) {
+            document.addEventListener = originalAdd;
+          } else {
+            delete document.addEventListener;
+          }
+        }
+      };
+
+      let released = false;
+      releaseQueue = () => {
+        if (released) return;
+        released = true;
+        restoreListenerCapture();
+        drainNextLoad();
+      };
+
+      document.addEventListener = interceptedAdd;
+
+      script = document.createElement("script");
+      script.src = url;
+      script.async = true;
+      // script is a module (this is required for module to work
+      script.type = "module";
+
+      script.onload = () => {
+        restoreListenerCapture();
+        if (!cancelled) {
+          if (captured.length > 0) {
+            listenersByUrl.set(resolvedUrl, captured);
+          }
+
+          const listeners = listenersByUrl.get(resolvedUrl);
+          if (listeners && listeners.length > 0) {
+            runWithCapturedStyles(() => dispatchCapturedListeners(listeners));
+          } else {
+            runWithCapturedStyles(() =>
+              document.dispatchEvent(new Event("DOMContentLoaded"))
+            );
+          }
+        }
+        releaseQueue();
+      };
+
+      script.onerror = () => {
+        releaseQueue();
+      };
+
+      document.body.appendChild(script);
+      return true;
+    };
+
+    if (!activeLoad) {
+      startLoad();
+    } else {
+      pendingLoads.push(startLoad);
+    }
 
     return () => {
-      script.onload = null;
-      if (script.parentNode) {
-        script.parentNode.removeChild(script);
+      cancelled = true;
+      if (restoreListenerCapture) {
+        restoreListenerCapture();
+      }
+      if (releaseQueue) {
+        releaseQueue();
+      }
+      if (script) {
+        script.onload = null;
+        script.onerror = null;
+        if (script.parentNode) {
+          script.parentNode.removeChild(script);
+        }
+      }
+      cleanupCytoscape(container);
+      for (const styleNode of addedStyles) {
+        if (styleNode.parentNode) {
+          styleNode.parentNode.removeChild(styleNode);
+        }
       }
       if (container) {
         container.replaceChildren();
