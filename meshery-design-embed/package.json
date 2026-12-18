@@ -26,7 +26,8 @@
         "dev": "vite",
         "build": "vite build",
         "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
-        "preview": "vite preview"
+        "preview": "vite preview",
+        "test": "npm run build && node --test tests/main.test.mjs"
     },
     "peerDependencies": {
         "react": "^19.0.0",
