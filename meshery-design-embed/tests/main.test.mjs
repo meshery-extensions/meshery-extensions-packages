@@ -591,3 +591,146 @@ test("serializes concurrent embed loads, scopes cytoscape cleanup, and recovers 
   });
   assert.equal(bDestroyed, 1);
 });
+
+test("releases queue and cleans captured styles when initializer throws", async () => {
+  const { doc, head, body, mountNode } = createMockEnvironment();
+  const root = createRoot(mountNode);
+  const idThrow = "embedded-design-throws";
+  const idNext = "embedded-design-next";
+
+  await act(async () => {
+    root.render(
+      React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(MesheryDesignEmbed, {
+          key: "throw",
+          embedScriptSrc: "throwing-embed.js",
+          embedId: idThrow,
+        }),
+        React.createElement(MesheryDesignEmbed, {
+          key: "next",
+          embedScriptSrc: "next-embed.js",
+          embedId: idNext,
+        })
+      )
+    );
+  });
+
+  assert.equal(getScripts(body).length, 1);
+  const throwingScript = getScripts(body)[0];
+
+  doc.addEventListener("DOMContentLoaded", () => {
+    const c = doc.getElementById(idThrow);
+    c.classList.add("embed-design-container");
+    const style = doc.createElement("style");
+    style.textContent = ".before-throw{}";
+    head.appendChild(style);
+    throw new TypeError("Simulated embed initialization failure");
+  });
+
+  await assert.rejects(
+    async () => {
+      await act(async () => {
+        throwingScript.onload();
+      });
+    },
+    { name: "TypeError", message: "Simulated embed initialization failure" }
+  );
+
+  // Queue must be released so the next embed loads even after the throw.
+  assert.equal(getScripts(body).length, 2);
+  const nextScript = getScripts(body)[1];
+  assert.equal(nextScript.src, "next-embed.js");
+
+  // Unmount the failed embed: styles injected before the throw must still be removed.
+  await act(async () => {
+    root.render(
+      React.createElement(
+        React.Fragment,
+        null,
+        null,
+        React.createElement(MesheryDesignEmbed, {
+          key: "next",
+          embedScriptSrc: "next-embed.js",
+          embedId: idNext,
+        })
+      )
+    );
+  });
+  assert.equal(getHeadStyles(head).length, 0, "style injected before throw must be cleaned up");
+
+  await act(async () => {
+    root.unmount();
+  });
+});
+
+test("preserves unrelated host DOMContentLoaded listeners across error, success, and cleanup", async () => {
+  const { doc, body, mountNode } = createMockEnvironment();
+  const root = createRoot(mountNode);
+  const embedId = "embedded-design-host";
+
+  let hostOnErrorCalls = 0;
+  let hostOnSuccessCalls = 0;
+  let embedCalls = 0;
+
+  const hostOnErrorListener = () => {
+    hostOnErrorCalls += 1;
+  };
+  const hostOnSuccessListener = () => {
+    hostOnSuccessCalls += 1;
+  };
+
+  // 1. Host registers a listener while script is loading, then script errors.
+  await act(async () => {
+    root.render(
+      React.createElement(MesheryDesignEmbed, {
+        embedScriptSrc: "failing-host-check.js",
+        embedId,
+      })
+    );
+  });
+
+  doc.addEventListener("DOMContentLoaded", hostOnErrorListener);
+
+  await act(async () => {
+    getScripts(body)[0].onerror();
+  });
+
+  doc.dispatchEvent(new Event("DOMContentLoaded"));
+  assert.equal(hostOnErrorCalls, 1, "host listener registered before script error must still run");
+  doc.removeEventListener("DOMContentLoaded", hostOnErrorListener);
+
+  // 2. Host registers a listener while a valid embed script loads.
+  await act(async () => {
+    root.render(
+      React.createElement(MesheryDesignEmbed, {
+        embedScriptSrc: "valid-host-check.js",
+        embedId,
+      })
+    );
+  });
+
+  doc.addEventListener("DOMContentLoaded", hostOnSuccessListener);
+  doc.addEventListener("DOMContentLoaded", () => {
+    embedCalls += 1;
+    const c = doc.getElementById(embedId);
+    c.classList.add("embed-design-container");
+  });
+
+  await act(async () => {
+    getScripts(body)[0].onload();
+  });
+
+  assert.equal(embedCalls, 1, "embed listener should run on script onload");
+  assert.equal(hostOnSuccessCalls, 0, "host listener must not be fired prematurely by embed onload");
+
+  // Later document DOMContentLoaded still invokes the host listener, and not the scoped embed listener.
+  doc.dispatchEvent(new Event("DOMContentLoaded"));
+  assert.equal(hostOnSuccessCalls, 1, "host listener must remain registered on document");
+  assert.equal(embedCalls, 1, "embed listener must not fire again on unrelated document dispatch");
+
+  await act(async () => {
+    root.unmount();
+  });
+});

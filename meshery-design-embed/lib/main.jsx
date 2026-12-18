@@ -14,6 +14,53 @@ const resolveScriptUrl = (url) => {
   }
 };
 
+const hasStackFrameForUrl = (stack, targetUrl) => {
+  if (typeof stack !== "string" || !targetUrl) return false;
+  let idx = stack.indexOf(targetUrl);
+  while (idx !== -1) {
+    const before = idx === 0 ? "" : stack[idx - 1];
+    const after = stack[idx + targetUrl.length] ?? "";
+    const validBefore =
+      before === "" || before === "(" || before === "@" || /\s/.test(before);
+    const validAfter =
+      after === "" || after === ":" || after === ")" || /\s/.test(after);
+    if (validBefore && validAfter) {
+      return true;
+    }
+    idx = stack.indexOf(targetUrl, idx + 1);
+  }
+  return false;
+};
+
+const isEmbedInitializerListener = (listener, resolvedUrl) => {
+  try {
+    if (hasStackFrameForUrl(new Error().stack, resolvedUrl)) {
+      return true;
+    }
+  } catch {
+    // Ignore stack inspection errors
+  }
+
+  try {
+    const fnSource =
+      typeof listener === "function"
+        ? Function.prototype.toString.call(listener)
+        : listener && typeof listener.handleEvent === "function"
+          ? Function.prototype.toString.call(listener.handleEvent)
+          : "";
+    if (
+      fnSource.includes("embed-design-container") ||
+      fnSource.includes("embed-canvas-container")
+    ) {
+      return true;
+    }
+  } catch {
+    // Ignore function stringification errors
+  }
+
+  return false;
+};
+
 const dispatchCapturedListeners = (listeners) => {
   const event = new Event("DOMContentLoaded");
   for (const { listener } of listeners) {
@@ -75,11 +122,14 @@ const useScript = (url, embedId) => {
     const runWithCapturedStyles = (fn) => {
       const head = document.head;
       const existing = head ? new Set(head.children) : null;
-      fn();
-      if (head && existing) {
-        for (const node of head.children) {
-          if (!existing.has(node) && node.tagName === "STYLE") {
-            addedStyles.push(node);
+      try {
+        fn();
+      } finally {
+        if (head && existing) {
+          for (const node of head.children) {
+            if (!existing.has(node) && node.tagName === "STYLE") {
+              addedStyles.push(node);
+            }
           }
         }
       }
@@ -100,7 +150,11 @@ const useScript = (url, embedId) => {
       let restored = false;
 
       const interceptedAdd = function (type, listener, options) {
-        if (type === "DOMContentLoaded" && listener) {
+        if (
+          type === "DOMContentLoaded" &&
+          listener &&
+          isEmbedInitializerListener(listener, resolvedUrl)
+        ) {
           captured.push({ listener, options });
           return;
         }
@@ -136,22 +190,25 @@ const useScript = (url, embedId) => {
       script.type = "module";
 
       script.onload = () => {
-        restoreListenerCapture();
-        if (!cancelled) {
-          if (captured.length > 0) {
-            listenersByUrl.set(resolvedUrl, captured);
-          }
+        try {
+          restoreListenerCapture();
+          if (!cancelled) {
+            if (captured.length > 0) {
+              listenersByUrl.set(resolvedUrl, captured);
+            }
 
-          const listeners = listenersByUrl.get(resolvedUrl);
-          if (listeners && listeners.length > 0) {
-            runWithCapturedStyles(() => dispatchCapturedListeners(listeners));
-          } else {
-            runWithCapturedStyles(() =>
-              document.dispatchEvent(new Event("DOMContentLoaded"))
-            );
+            const listeners = listenersByUrl.get(resolvedUrl);
+            runWithCapturedStyles(() => {
+              if (listeners && listeners.length > 0) {
+                dispatchCapturedListeners(listeners);
+              } else {
+                document.dispatchEvent(new Event("DOMContentLoaded"));
+              }
+            });
           }
+        } finally {
+          releaseQueue();
         }
-        releaseQueue();
       };
 
       script.onerror = () => {
