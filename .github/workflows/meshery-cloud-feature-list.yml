@@ -1,0 +1,74 @@
+name: Layer5 Cloud Feature List
+
+# Migrated from private layer5io/meshery-cloud/.github/workflows/generate-feature-list.yml
+# so scheduled refreshes run on public repository minutes.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  refresh-feature-list:
+    runs-on: ubuntu-24.04
+    env:
+      FEATURES_FILE: 'ui/components/account/feature_data.json'
+      SPREADSHEET_URL: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQwzrUSKfuSRcpkp7sJTw1cSB63s4HCjYLJeGPWECsvqn222hjaaONQlN4X8auKvlaB0es3BqV5rQyz/pub?gid=1153419764&single=true&output=csv'
+
+    steps:
+      - name: Checkout layer5io/meshery-cloud
+        uses: actions/checkout@v7
+        with:
+          repository: layer5io/meshery-cloud
+          ref: master
+          token: ${{ secrets.GH_ACCESS_TOKEN }}
+
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install csvtojson
+        run: npm install csvtojson --legacy-peer-deps
+
+      - name: Verify content guards
+        run: node --test .github/build/validate-feature-data.test.js
+
+      - name: Fetch spreadsheet
+        run: |
+          set -euo pipefail
+          content_type=$(curl --fail-with-body --location --silent --show-error \
+            --retry 3 --retry-delay 5 --max-time 120 \
+            --header 'Accept: text/csv' \
+            --write-out '%{content_type}' \
+            "$SPREADSHEET_URL" -o .github/build/spreadsheet.csv)
+          echo "Content-Type: ${content_type}"
+          case "${content_type}" in
+            text/csv*|application/csv*|text/plain*) ;;
+            *)
+              echo "::error::Spreadsheet export returned Content-Type '${content_type}', not CSV."
+              exit 1
+              ;;
+          esac
+
+      - name: Process updates
+        run: |
+          set -euo pipefail
+          node .github/build/features-to-json.js
+          rm -f .github/build/spreadsheet.csv
+
+      - name: Commit and push changes to layer5io/meshery-cloud
+        run: |
+          set -euo pipefail
+          git config user.name "l5io"
+          git config user.email "ci@layer5.io"
+          git add "${FEATURES_FILE}"
+          if git diff --cached --quiet; then
+            echo "No feature_data.json changes."
+            exit 0
+          fi
+          git commit --signoff --author="l5io <l5io@users.noreply.github.com>" -m "Updated feature data from spreadsheet"
+          git push origin HEAD:master

@@ -382,3 +382,62 @@ jobs:
           <b>JOB:</b> ${{ github.job }}<br />
           <b>REASON:</b> ${{ env.msg }}<br />
           <b>DETAILS:</b> <a href="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}${{ job.status }}">${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}</a><br />
+
+  publish-helm-chart:
+    name: Publish Layer5 Cloud Helm Chart
+    needs: prod
+    if: inputs.release-environment == 'production' && inputs.release-version != 'latest'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Meshery Cloud at release tag
+        uses: actions/checkout@v7
+        with:
+          repository: layer5io/meshery-cloud
+          ref: ${{ inputs.release-version }}
+          token: ${{ secrets.GH_ACCESS_TOKEN }}
+          persist-credentials: false
+
+      - uses: azure/setup-helm@v5
+
+      - name: Package and publish Helm chart to layer5io/docs
+        run: |
+          set -euo pipefail
+          helm repo add ory https://k8s.ory.sh/helm/charts --force-update
+          helm dependency update install/kubernetes/helm/layer5-cloud
+          helm lint install/kubernetes/helm/layer5-cloud --with-subcharts
+          helm package install/kubernetes/helm/layer5-cloud \
+            --destination "${RUNNER_TEMP}/helm-packages" \
+            --version "${RELEASE_VER}" \
+            --app-version "${RELEASE_VER}"
+          bash .github/build/publish-helm-chart.sh
+        env:
+          RELEASE_VER: ${{ inputs.release-version }}
+          GITHUB_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          PACKAGE_DIR: ${{ runner.temp }}/helm-packages
+          OWNER: layer5io
+          REPOSITORY: docs
+          BRANCH: master
+          TARGET_DIR: charts
+          CHARTS_URL: https://docs.layer5.io/charts
+          COMMIT_USERNAME: l5io
+          COMMIT_EMAIL: l5io@layer5.io
+
+  publish-release-notes:
+    name: Dispatch Layer5 Cloud Release Notes in layer5io/docs
+    needs: prod
+    if: inputs.release-environment == 'production' && inputs.release-version != 'latest'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Dispatch cloud-release-docs.yml in layer5io/docs
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GH_ACCESS_TOKEN }}
+          retries: 3
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: 'layer5io',
+              repo: 'docs',
+              workflow_id: 'cloud-release-docs.yml',
+              ref: 'master',
+            });
+            console.log('Dispatched cloud-release-docs.yml in layer5io/docs');
