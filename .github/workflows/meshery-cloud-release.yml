@@ -385,7 +385,7 @@ jobs:
 
   publish-helm-chart:
     name: Publish Layer5 Cloud Helm Chart
-    needs: production
+    needs: prod
     if: inputs.release-environment == 'production' && inputs.release-version != 'latest'
     runs-on: ubuntu-24.04
     steps:
@@ -424,7 +424,7 @@ jobs:
 
   publish-release-notes:
     name: Dispatch Layer5 Cloud Release Notes in layer5io/docs
-    needs: production
+    needs: prod
     if: inputs.release-environment == 'production' && inputs.release-version != 'latest'
     runs-on: ubuntu-24.04
     steps:
