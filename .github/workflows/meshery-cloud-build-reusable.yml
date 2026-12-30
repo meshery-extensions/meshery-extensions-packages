@@ -42,6 +42,8 @@ on:
       # Optional: unset leaves the chart value empty and Drive connect fails closed.
       GDRIVE_OAUTH_CLIENT_SECRET_STAGING:
         required: false
+      YOUTUBE_OAUTH_CLIENT_SECRET_STAGING:
+        required: false
         
 jobs:
   build-meshery-cloud:
@@ -213,12 +215,13 @@ jobs:
             IMAGE_TAG: ${{env.IMAGE_TAG}}
             GH_ACCESS_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
             GDRIVE_OAUTH_CLIENT_SECRET_STAGING: ${{ secrets.GDRIVE_OAUTH_CLIENT_SECRET_STAGING }}
+            YOUTUBE_OAUTH_CLIENT_SECRET_STAGING: ${{ secrets.YOUTUBE_OAUTH_CLIENT_SECRET_STAGING }}
         with:
           host: ${{ secrets.OCI_BASTION_HOST }}
           username: ${{ secrets.OCI_BASTION_USERNAME }}
           key: ${{ secrets.OCI_BASTION_KEY }}
           port: 22
-          envs: PR_NUMBER,IMAGE_TAG,GH_ACCESS_TOKEN,GDRIVE_OAUTH_CLIENT_SECRET_STAGING
+          envs: PR_NUMBER,IMAGE_TAG,GH_ACCESS_TOKEN,GDRIVE_OAUTH_CLIENT_SECRET_STAGING,YOUTUBE_OAUTH_CLIENT_SECRET_STAGING
           # This script will exit immediately if any command fails.
           # The checkout is moved to layer5io/meshery-cloud master by URL, as the
           # production deploy does, so it never depends on the remotes or gh auth
@@ -239,7 +242,7 @@ jobs:
             git log -1 --oneline
             cd ../..
             kubectl config use-context staging 
-            helm upgrade -f ~/deploy/meshery-cloud/install/environment/staging/values.yaml cloud ~/deploy/meshery-cloud/install/kubernetes/helm/layer5-cloud/ -n staging --set=image.tag=$IMAGE_TAG --set-file env.githubAppPrivateKey=./deploy/meshery-cloud/install/environment/staging/github/layer5-cloud-staging.pem --set-file 'kratos.kratos.emailTemplates.recovery.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-recover-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.recovery.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-recover.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-verify-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-verify.body.gotmpl             --set-string env.gdriveOAuthClientSecret="$GDRIVE_OAUTH_CLIENT_SECRET_STAGING" --set-string env.youtubeOAuthClientSecret="$GDRIVE_OAUTH_CLIENT_SECRET_STAGING"
+            helm upgrade -f ~/deploy/meshery-cloud/install/environment/staging/values.yaml cloud ~/deploy/meshery-cloud/install/kubernetes/helm/layer5-cloud/ -n staging --set=image.tag=$IMAGE_TAG --set-file env.githubAppPrivateKey=./deploy/meshery-cloud/install/environment/staging/github/layer5-cloud-staging.pem --set-file 'kratos.kratos.emailTemplates.recovery.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-recover-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.recovery.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-recover.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-verify-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-verify.body.gotmpl             --set-string env.gdriveOAuthClientSecret="$GDRIVE_OAUTH_CLIENT_SECRET_STAGING" --set-string env.youtubeOAuthClientSecret="$YOUTUBE_OAUTH_CLIENT_SECRET_STAGING"
       - name: comment success
         if: success()
         uses: ./.github/actions/cloud-comment
