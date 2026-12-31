@@ -44,9 +44,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      # Sparse: the script and the Makefile that names it, plus ui/package.json
-      # for the pnpm setup below. The script fetches the deployed commit into
-      # this same clone and exports its ui/ and .github/scripts/.
+      # Sparse: the script and the Makefile that names it, the two files that
+      # Makefile includes unconditionally (make stops before any target when
+      # one is missing), plus ui/package.json for the pnpm setup below. The
+      # script fetches the deployed commit into this same clone and exports
+      # its ui/ and .github/scripts/.
       - uses: actions/checkout@v7
         with:
           repository: layer5io/meshery-cloud
@@ -54,6 +56,8 @@ jobs:
           fetch-depth: 1
           sparse-checkout: |
             Makefile
+            install/Makefile.show-help.mk
+            install/environment/development/env.mk
             install/scripts/ci
             ui/package.json
             ui/pnpm-lock.yaml
