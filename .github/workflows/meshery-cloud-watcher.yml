@@ -67,8 +67,11 @@ jobs:
           started=0
           while read -r number sha; do
             [ -n "${number}" ] || continue
-            if [ "$(cloud "repos/${CLOUD_REPO}/commits/${sha}/statuses?per_page=100" \
-                --jq 'any(.[]; .context == "Meshery Cloud Build")')" = "true" ]; then
+            # Read into a variable so a failed read stops the run (set -e)
+            # instead of counting as "no status" and starting a build.
+            has_status="$(cloud "repos/${CLOUD_REPO}/commits/${sha}/statuses?per_page=100" \
+              --jq 'any(.[]; .context == "Meshery Cloud Build")')"
+            if [ "${has_status}" = "true" ]; then
               continue
             fi
             if [ "${started}" -ge "${MAX_PULL_REQUESTS}" ]; then
@@ -89,9 +92,10 @@ jobs:
         run: |
           set -euo pipefail
           sha="$(GH_TOKEN="${CLOUD_TOKEN}" gh api "repos/${CLOUD_REPO}/commits/master" --jq .sha)"
-          if gh run list --repo "${GITHUB_REPOSITORY}" --workflow meshery-cloud-test-reusable.yml \
-              --event workflow_dispatch --limit 100 --json displayTitle \
-              --jq '.[].displayTitle' | grep -Fq "${sha}"; then
+          # As above: a failed read stops the run rather than starting tests.
+          titles="$(gh run list --repo "${GITHUB_REPOSITORY}" --workflow meshery-cloud-test-reusable.yml \
+            --event workflow_dispatch --limit 100 --json displayTitle --jq '.[].displayTitle')"
+          if grep -Fq "${sha}" <<<"${titles}"; then
             echo "master at ${sha} is already tested or under test."
             exit 0
           fi
