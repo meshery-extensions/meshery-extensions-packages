@@ -77,6 +77,15 @@ Access Meshery Cloud at https://cloud.meshery.io
 - `/email`: Contains html emails templates, svgs/png to be used for emails sent for `meshery-cloud` and other newsletter html templates.
 - See the artifacts under each [Release](https://github.com/meshery-extensions/meshery-extensions-packages/releases).
 
+**Build and release lanes for Meshery Cloud**
+
+Meshery Cloud's source is private, so its builds, checks and releases run here, on public runners. Each lane checks out the Cloud commit it is given and runs Cloud's own `make` targets, so a run here and a run on a maintainer's computer do the same work. Logs here never print Cloud's code: a failed check names the `make` target that shows the details.
+
+- `meshery-cloud-on-pr.yml`: builds and tests a Cloud pull request (`meshery-cloud-build-reusable.yml` and `meshery-cloud-test-reusable.yml`) and posts the "Meshery Cloud Build" status on its commit. The test lane also runs Cloud's migration-version guard, schema-origin guard and CI signal tool tests.
+- `meshery-cloud-release.yml`: builds and deploys a Cloud release to staging or production, then publishes its Helm chart and release notes. With `helm-chart-only: true` it publishes only the Helm chart of the given release tag:
+  `gh workflow run meshery-cloud-release.yml --repo meshery-extensions/meshery-extensions-packages -f release-environment=production -f release-version=v1.0.433 -f helm-chart-only=true`
+- `custom-domain-auth-monitor.yml`: every six hours, probes the deployed sign-in hosts with the deployed commit's own Playwright specs.
+
 ### Function 3: Images taken by Kanvas Snapshots
 Find out more at https://meshery.io/extensions/github-action-meshery-snapshot
 

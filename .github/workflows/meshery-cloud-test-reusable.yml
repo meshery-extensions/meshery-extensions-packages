@@ -741,6 +741,171 @@ jobs:
           fi
           echo "Cloud's error registry matches the code."
 
+  # ---------------------------------------------------------------------------
+  # Migration-version guard, schema-origin guard and CI-signal tests, the
+  # public lane for layer5io/meshery-cloud's migration-version-guard.yml,
+  # schema-origin-guard.yml and ci-signal-tests.yml. Each runs Cloud's own make
+  # target on the head under test, so this lane and a person's `make` run do
+  # the same work. Their output names Cloud's private files and code, so, as
+  # for the error registry above, it goes to a runner temp file that is never
+  # printed here, and the failure message names the make target that shows it.
+  # A Cloud ref older than a target skips that job with a notice.
+  # ---------------------------------------------------------------------------
+  migration-version-guard:
+    name: Migration-version guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Cloud code
+        timeout-minutes: 5
+        uses: actions/checkout@v7
+        with:
+          repository: layer5io/meshery-cloud
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/head', inputs.pr_number) || inputs.pr_commit_sha }}
+          fetch-depth: 1
+          path: meshery-cloud
+          token: ${{ secrets.GH_ACCESS_TOKEN }}
+
+      - name: Look for the make target
+        id: target
+        working-directory: meshery-cloud
+        run: |
+          if grep -Eq '^migration-version-check:' Makefile; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::This Cloud version has no make migration-version-check; the migration-version guard did not run."
+          fi
+
+      # The whole migrations folder, never a diff: two branches that each
+      # look clean can still collide once both merge, so a master run (no
+      # pr_number) is as useful as a pull request run.
+      - name: Check for duplicate migration versions
+        if: ${{ steps.target.outputs.present == 'true' }}
+        working-directory: meshery-cloud
+        run: |
+          if ! make migration-version-check > "$RUNNER_TEMP/migration-version.log" 2>&1; then
+            echo "::error::Two Cloud migrations share a version, so one of them would never run. Run make migration-version-check in layer5io/meshery-cloud to see which, then give one of them a new timestamp."
+            exit 1
+          fi
+          echo "Every Cloud migration has its own version."
+
+  schema-origin-guard:
+    name: Schema-origin guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # The guard compares a pull request with its base branch, so a run
+      # with no pull request (a master or dispatch run) has nothing to judge.
+      - name: Read the pull request's base branch and labels
+        id: pr
+        if: ${{ inputs.pr_number != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GH_ACCESS_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          set -euo pipefail
+          # Fail closed: this is the authoritative gate, so a lookup that
+          # fails must not let the pull request through unchecked.
+          if ! pr="$(gh api "repos/layer5io/meshery-cloud/pulls/${PR_NUMBER}")"; then
+            echo "::error::Could not read meshery-cloud pull request ${PR_NUMBER}, so the schema-origin guard cannot run."
+            exit 1
+          fi
+          echo "base=$(jq -r '.base.ref' <<<"$pr")" >> "$GITHUB_OUTPUT"
+          echo "schema_updated=$(jq -r 'any(.labels[]; .name == "schema-updated")' <<<"$pr")" >> "$GITHUB_OUTPUT"
+
+      - name: Note that there is no pull request
+        if: ${{ inputs.pr_number == '' }}
+        run: echo "::notice::No pull request number, so there is no base branch to compare with; the schema-origin guard did not run."
+
+      # Full history: the guard diffs the head against its merge base with
+      # the base branch, and fails closed when a shallow clone lacks it.
+      - name: Checkout Cloud code
+        if: ${{ inputs.pr_number != '' }}
+        timeout-minutes: 10
+        uses: actions/checkout@v7
+        with:
+          repository: layer5io/meshery-cloud
+          ref: ${{ format('refs/pull/{0}/head', inputs.pr_number) }}
+          fetch-depth: 0
+          path: meshery-cloud
+          token: ${{ secrets.GH_ACCESS_TOKEN }}
+
+      - name: Look for the make target
+        id: target
+        if: ${{ inputs.pr_number != '' }}
+        working-directory: meshery-cloud
+        run: |
+          if grep -Eq '^schema-origin-check:' Makefile; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::This Cloud version has no make schema-origin-check; the schema-origin guard did not run."
+          fi
+
+      - name: Check schema origin
+        if: ${{ steps.target.outputs.present == 'true' }}
+        working-directory: meshery-cloud
+        env:
+          GITHUB_BASE_REF: ${{ steps.pr.outputs.base }}
+          # Escape hatch: the label acknowledges a schema-first change whose
+          # regenerated models touch server/models.
+          SCHEMA_UPDATED: ${{ steps.pr.outputs.schema_updated }}
+        run: |
+          if ! make schema-origin-check > "$RUNNER_TEMP/schema-origin.log" 2>&1; then
+            echo "::error::This pull request adds a json: or db: tag under server/models/ without going through meshery/schemas. Run make schema-origin-check in layer5io/meshery-cloud to see where. Move the construct into meshery/schemas, or label the pull request schema-updated when the change is schema-first, then run this lane again."
+            exit 1
+          fi
+          if [ "${SCHEMA_UPDATED}" = "true" ]; then
+            echo "The pull request is labeled schema-updated, so the guard accepted its server/models/ changes as schema-first."
+          else
+            echo "No new local wire or database construct under server/models/."
+          fi
+
+  ci-signal-tests:
+    name: CI signal tool tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Cloud code
+        timeout-minutes: 5
+        uses: actions/checkout@v7
+        with:
+          repository: layer5io/meshery-cloud
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/head', inputs.pr_number) || inputs.pr_commit_sha }}
+          fetch-depth: 1
+          path: meshery-cloud
+          token: ${{ secrets.GH_ACCESS_TOKEN }}
+
+      - name: Look for the make target
+        id: target
+        working-directory: meshery-cloud
+        run: |
+          if grep -Eq '^ci-signal-tests:' Makefile; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::This Cloud version has no make ci-signal-tests; the CI signal tool tests did not run."
+          fi
+
+      - name: Setup Python
+        if: ${{ steps.target.outputs.present == 'true' }}
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      # The target also asserts that every test the suite defines was
+      # collected, so a test file that silently stops loading fails here.
+      - name: Run the CI signal tool tests
+        if: ${{ steps.target.outputs.present == 'true' }}
+        working-directory: meshery-cloud
+        run: |
+          if ! make ci-signal-tests > "$RUNNER_TEMP/ci-signal-tests.log" 2>&1; then
+            echo "::error::Cloud's CI signal tool tests failed or did not all run. Run make ci-signal-tests in layer5io/meshery-cloud to see which."
+            exit 1
+          fi
+          echo "Cloud's CI signal tool tests passed and every test was collected."
+
   ui-tests:
     name: UI Tests
     runs-on: ubuntu-24.04
