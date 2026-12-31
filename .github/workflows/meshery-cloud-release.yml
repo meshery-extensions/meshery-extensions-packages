@@ -16,6 +16,10 @@ on:
         description: "Branch to deploy in the staging environment. If not provided, master branch of the repository will be used."
         default: "master"
         type: string
+      helm-chart-only:
+        description: "Publish only the Layer5 Cloud Helm chart for release-version (a release tag): no image build, no deploy, no release notes."
+        default: false
+        type: boolean
     secrets:
       GLOBAL_TOKEN:
         required: true
@@ -64,6 +68,15 @@ on:
         description: "Branch to deploy in the staging environment. If not provided, master branch of the repository will be used."
         default: "master"
         type: string
+      # Publishes (or re-publishes) the chart of a release that is already
+      # deployed, or whose chart publish failed, without building or
+      # deploying anything. release-environment is not read.
+      #   gh workflow run meshery-cloud-release.yml --repo meshery-extensions/meshery-extensions-packages \
+      #     -f release-environment=production -f release-version=v1.0.433 -f helm-chart-only=true
+      helm-chart-only:
+        description: "Publish only the Layer5 Cloud Helm chart for release-version (a release tag): no image build, no deploy, no release notes."
+        default: false
+        type: boolean
 
 env:
   GIT_VERSION: ${{inputs.release-version}}
@@ -71,7 +84,7 @@ env:
 jobs:
   lint-fix:
     name: Lint UI and Backend
-    if: inputs.release-environment == 'staging'
+    if: inputs.release-environment == 'staging' && !inputs.helm-chart-only
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Meshery Cloud code
@@ -245,7 +258,7 @@ jobs:
             kubectl config use-context staging
             helm upgrade --install -f ~/deploy/meshery-cloud/install/environment/staging/values.yaml cloud ~/deploy/meshery-cloud/install/kubernetes/helm/layer5-cloud/ -n staging --set=image.tag=$IMAGE_TAG --set-file env.githubAppPrivateKey=./deploy/meshery-cloud/install/environment/staging/github/layer5-cloud-staging.pem --set-file 'kratos.kratos.emailTemplates.recovery.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-recover-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.recovery.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-recover.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.subject'=./deploy/meshery-cloud/config/email-templates/valid/email-verify-subject.body.gotmpl --set-file 'kratos.kratos.emailTemplates.verification.valid.body'=./deploy/meshery-cloud/config/email-templates/valid/email-verify.body.gotmpl --set-string env.gdriveOAuthClientSecret="$GDRIVE_OAUTH_CLIENT_SECRET_STAGING" --set-string env.youtubeOAuthClientSecret="$GDRIVE_OAUTH_CLIENT_SECRET_STAGING"
   prod:
-    if: inputs.release-environment == 'production'
+    if: inputs.release-environment == 'production' && !inputs.helm-chart-only
     name: Production - Docker build and push
     runs-on: ubuntu-24.04
     steps:
@@ -386,7 +399,13 @@ jobs:
   publish-helm-chart:
     name: Publish Layer5 Cloud Helm Chart
     needs: prod
-    if: inputs.release-environment == 'production' && inputs.release-version != 'latest'
+    # A full production release publishes the chart once the deploy
+    # succeeded; helm-chart-only publishes it with no deploy, so prod is
+    # skipped and its result cannot be required. !cancelled() lets this job
+    # run after a skipped prod, which a bare `needs` would not.
+    if: >-
+      !cancelled() && inputs.release-version != 'latest' &&
+      (inputs.helm-chart-only || (inputs.release-environment == 'production' && needs.prod.result == 'success'))
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout Meshery Cloud at release tag
@@ -399,14 +418,22 @@ jobs:
 
       - uses: azure/setup-helm@v5
 
+      # A tag that has `make helm-chart-release` publishes through it, the
+      # same lint, package and publish a person runs from that tag. Tags cut
+      # before the target existed keep the commands below, which are what
+      # that target runs.
       - name: Package and publish Helm chart to layer5io/docs
         run: |
           set -euo pipefail
+          if grep -Eq '^helm-chart-release:' Makefile; then
+            make helm-chart-release RELEASE_VER="${RELEASE_VER}" HELM_PACKAGE_DIR="${PACKAGE_DIR}"
+            exit 0
+          fi
           helm repo add ory https://k8s.ory.sh/helm/charts --force-update
           helm dependency update install/kubernetes/helm/layer5-cloud
           helm lint install/kubernetes/helm/layer5-cloud --with-subcharts
           helm package install/kubernetes/helm/layer5-cloud \
-            --destination "${RUNNER_TEMP}/helm-packages" \
+            --destination "${PACKAGE_DIR}" \
             --version "${RELEASE_VER}" \
             --app-version "${RELEASE_VER}"
           bash .github/build/publish-helm-chart.sh
