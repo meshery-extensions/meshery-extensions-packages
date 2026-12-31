@@ -85,7 +85,6 @@ Meshery Cloud's source is private, so its builds, checks and releases run here, 
 - `meshery-cloud-release.yml`: builds and deploys a Cloud release to staging or production, then publishes its Helm chart and release notes. With `helm-chart-only: true` it publishes only the Helm chart of the given release tag:
   `gh workflow run meshery-cloud-release.yml --repo meshery-extensions/meshery-extensions-packages -f release-environment=production -f release-version=v1.0.433 -f helm-chart-only=true`
 - `custom-domain-auth-monitor.yml`: every six hours, probes the deployed sign-in hosts with the deployed commit's own Playwright specs.
-- `meshery-cloud-watcher.yml`: every 15 minutes, starts the pull request lane for open Cloud pull requests whose head has no "Meshery Cloud Build" status yet (at most three per run) and the test lane for a new Cloud `master` head.
 
 ### Function 3: Images taken by Kanvas Snapshots
 Find out more at https://meshery.io/extensions/github-action-meshery-snapshot

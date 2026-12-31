@@ -1,9 +1,4 @@
 name: Layer5 Cloud Tests
-# Names the commit (and pull request) a dispatched run tests, which is how
-# meshery-cloud-watcher.yml tells a tested master head from a new one. A run
-# started through workflow_call takes its caller's name instead.
-run-name: >-
-  Layer5 Cloud Tests at ${{ inputs.pr_commit_sha }}${{ inputs.pr_number != '' && format(' for pull request {0}', inputs.pr_number) || '' }}
 
 on:
   workflow_call:
