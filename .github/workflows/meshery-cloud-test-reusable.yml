@@ -861,7 +861,11 @@ jobs:
             echo "::error::This pull request adds a json: or db: tag under server/models/ without going through meshery/schemas. Run make schema-origin-check in layer5io/meshery-cloud to see where. Move the construct into meshery/schemas, or label the pull request schema-updated when the change is schema-first, then run this lane again."
             exit 1
           fi
-          echo "No new local wire or database construct under server/models/."
+          if [ "${SCHEMA_UPDATED}" = "true" ]; then
+            echo "The pull request is labeled schema-updated, so the guard accepted its server/models/ changes as schema-first."
+          else
+            echo "No new local wire or database construct under server/models/."
+          fi
 
   ci-signal-tests:
     name: CI signal tool tests
