@@ -412,7 +412,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: layer5io/meshery-cloud
-          ref: ${{ inputs.release-version }}
+          ref: refs/tags/${{ inputs.release-version }}
           token: ${{ secrets.GH_ACCESS_TOKEN }}
           persist-credentials: false
 
