@@ -298,6 +298,7 @@ jobs:
         with:
           name: playwright-artifacts-shard-${{ matrix.shard }}
           path: shard-artifacts/
+          if-no-files-found: ignore
           retention-days: 30
 
       - name: Upload shard outcome marker

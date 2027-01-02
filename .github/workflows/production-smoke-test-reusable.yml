@@ -54,6 +54,7 @@ jobs:
         with:
           name: playwright-test-results
           path: meshery-extensions/tests/test-results/
+          if-no-files-found: ignore
           retention-days: 14
       - name: Send Email on Production Release Failure
         if: ${{ failure() }}
